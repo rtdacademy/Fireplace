@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>BX36 Recess Framing Model</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root{
+    --bg:#0e1218; --panel:#161b24; --panel2:#1d2430; --line:#2a323f;
+    --ink:#e9e7df; --muted:#8c95a3; --amber:#f2b134; --amber-d:#caa030;
+    --green:#46c46a; --red:#f0533f; --blue:#5aa6e0;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--sans);overflow:hidden}
+  #app{position:fixed;inset:0;display:flex}
+  #stage{position:relative;flex:1;min-width:0}
+  canvas{display:block;touch-action:none}
+
+  /* drafting title block */
+  #titlebar{position:absolute;left:14px;top:12px;z-index:5;pointer-events:none}
+  #titlebar .ey{font-family:var(--mono);font-size:10px;letter-spacing:.22em;color:var(--amber);text-transform:uppercase}
+  #titlebar h1{margin:2px 0 0;font-size:15px;font-weight:600;letter-spacing:.01em}
+  #titlebar .sub{font-family:var(--mono);font-size:10.5px;color:var(--muted);margin-top:2px}
+
+  /* live spec readout */
+  #readout{position:absolute;left:14px;bottom:14px;z-index:5;background:rgba(16,20,26,.82);
+    border:1px solid var(--line);border-radius:10px;padding:10px 12px;backdrop-filter:blur(6px);max-width:320px}
+  #readout .row{display:flex;justify-content:space-between;gap:14px;font-family:var(--mono);font-size:11.5px;padding:2px 0}
+  #readout .row .k{color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-size:9.5px;align-self:center}
+  #readout .row .v{text-align:right}
+  #badge{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10.5px;font-weight:600;
+    padding:3px 8px;border-radius:6px;letter-spacing:.04em;margin-top:6px}
+  #badge.ok{background:rgba(70,196,106,.14);color:var(--green);border:1px solid rgba(70,196,106,.35)}
+  #badge.no{background:rgba(240,83,63,.14);color:var(--red);border:1px solid rgba(240,83,63,.4)}
+  #badge .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+  #badgehint{font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:5px;line-height:1.4}
+
+  /* dimension chips overlay */
+  #chips{position:absolute;inset:0;z-index:4;pointer-events:none;overflow:hidden}
+  .chip{position:absolute;transform:translate(-50%,-50%);font-family:var(--mono);font-size:11px;
+    font-weight:600;color:#11151b;background:var(--amber);padding:2px 6px;border-radius:5px;white-space:nowrap;
+    box-shadow:0 1px 4px rgba(0,0,0,.4);letter-spacing:.01em}
+  .chip.g{background:var(--green);color:#06160c}
+  .chip.r{background:var(--red);color:#1a0603;color:#fff}
+  .chip.b{background:var(--blue);color:#04121f}
+  .chip.muted{background:#39424f;color:var(--ink)}
+
+  /* control panel */
+  #panel{width:312px;flex:0 0 312px;background:var(--panel);border-left:1px solid var(--line);
+    display:flex;flex-direction:column;z-index:10}
+  #panel header{padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+  #panel header .ey{font-family:var(--mono);font-size:9.5px;letter-spacing:.2em;color:var(--amber);text-transform:uppercase}
+  #panel header .t{font-size:13.5px;font-weight:600;margin-top:3px}
+  #scroll{overflow-y:auto;padding:6px 0 24px;flex:1}
+  .grp{padding:13px 16px;border-bottom:1px solid var(--line)}
+  .grp h3{margin:0 0 11px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);
+    display:flex;align-items:center;gap:8px}
+  .grp h3 .num{font-family:var(--mono);color:var(--amber-d)}
+
+  .ctl{margin:11px 0}
+  .ctl .lab{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+  .ctl .lab span{font-size:12px;color:var(--ink)}
+  .ctl .lab b{font-family:var(--mono);font-size:12px;color:var(--amber);font-weight:600}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:3px;border-radius:3px;
+    background:var(--line);outline:none;margin:6px 0}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;
+    background:var(--amber);border:2px solid #11151b;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.5)}
+  input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--amber);
+    border:2px solid #11151b;cursor:pointer}
+  input[type=range]:disabled{opacity:.35}
+
+  .seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .seg button{flex:1;background:none;border:none;color:var(--muted);font-family:var(--sans);font-size:11.5px;
+    padding:7px 4px;cursor:pointer;letter-spacing:.02em}
+  .seg button.on{background:var(--amber);color:#11151b;font-weight:600}
+
+  .togrow{display:flex;align-items:center;justify-content:space-between;padding:7px 0;cursor:pointer}
+  .togrow span{font-size:12px}
+  .sw{width:38px;height:21px;border-radius:11px;background:var(--line);position:relative;transition:background .15s;flex:0 0 auto}
+  .sw::after{content:"";position:absolute;width:15px;height:15px;border-radius:50%;background:var(--ink);top:3px;left:3px;transition:left .15s}
+  .sw.on{background:var(--amber)}
+  .sw.on::after{left:20px;background:#11151b}
+
+  .views{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .views button{background:var(--panel2);border:1px solid var(--line);color:var(--muted);border-radius:7px;
+    padding:8px 2px;font-size:10.5px;cursor:pointer;font-family:var(--mono);letter-spacing:.03em}
+  .views button:active{background:var(--amber);color:#11151b}
+
+  .note{font-family:var(--mono);font-size:10px;line-height:1.5;color:var(--muted);margin-top:8px;
+    padding:8px 9px;background:var(--panel2);border-left:2px solid var(--amber-d);border-radius:0 6px 6px 0}
+  .note.warn{border-left-color:var(--red);color:#e7b8b0}
+
+  /* mobile: panel becomes bottom sheet */
+  #grip{display:none}
+  @media (max-width:760px){
+    #app{flex-direction:column}
+    #panel{position:absolute;left:0;right:0;bottom:0;width:100%;flex:none;max-height:62%;
+      border-left:none;border-top:1px solid var(--line);border-radius:14px 14px 0 0;transition:transform .25s}
+    #panel.collapsed{transform:translateY(calc(100% - 50px))}
+    #grip{display:flex;align-items:center;justify-content:center;gap:8px;height:50px;cursor:pointer;flex:0 0 auto}
+    #grip .bar{width:34px;height:4px;border-radius:3px;background:var(--line)}
+    #grip .lbl{font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+    #panel header{display:none}
+    #readout{max-width:none;right:14px;bottom:auto;top:64px;left:14px}
+    #titlebar h1{font-size:13px}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="titlebar">
+      <div class="ey">Shop drawing &middot; not to scale on screen</div>
+      <h1>Napoleon Ascent BX36 - Recess Fit</h1>
+      <div class="sub">Recess 26"D &times; 51"W &times; 84"H &middot; drag to orbit &middot; scroll/pinch to zoom</div>
+    </div>
+    <div id="chips"></div>
+    <div id="readout"></div>
+  </div>
+
+  <div id="panel">
+    <div id="grip"><div class="bar"></div><span class="lbl">Options</span></div>
+    <header>
+      <div class="ey">Configurator</div>
+      <div class="t">Framing &amp; finish options</div>
+    </header>
+    <div id="scroll">
+
+      <div class="grp">
+        <h3><span class="num">A</span> View</h3>
+        <div class="views">
+          <button data-view="iso">3/4</button>
+          <button data-view="front">Front</button>
+          <button data-view="side">Side</button>
+          <button data-view="top">Top</button>
+        </div>
+        <div class="ctl" style="margin-top:12px">
+          <div class="togrow" data-tog="dims"><span>Dimension callouts</span><div class="sw on" id="sw-dims"></div></div>
+          <div class="togrow" data-tog="framing"><span>Show framing</span><div class="sw" id="sw-framing"></div></div>
+          <div class="togrow" data-tog="stone"><span>Stone veneer face</span><div class="sw on" id="sw-stone"></div></div>
+          <div class="togrow" data-tog="vent"><span>Top vent &amp; chase</span><div class="sw on" id="sw-vent"></div></div>
+          <div class="togrow" data-tog="grid"><span>Floor ruler (12")</span><div class="sw" id="sw-grid"></div></div>
+        </div>
+      </div>
+
+      <div class="grp">
+        <h3><span class="num">B</span> Appliance placement</h3>
+        <div class="seg" id="seg-place">
+          <button data-place="flush" class="on">Flush</button>
+          <button data-place="recessed">Recessed</button>
+        </div>
+        <div class="ctl">
+          <div class="lab"><span>Face setback from wall</span><b id="v-setback">0"</b></div>
+          <input type="range" id="r-setback" min="0" max="10" step="0.25" value="0">
+        </div>
+        <div class="note" id="note-place">Face flush with the finished stone. 16" enclosure depth required; you have 26", so it tucks fully in with 10" to spare.</div>
+      </div>
+
+      <div class="grp">
+        <h3><span class="num">C</span> Mantel</h3>
+        <div class="togrow" data-tog="mantel" style="margin-top:-2px"><span>Install a mantel</span><div class="sw" id="sw-mantel"></div></div>
+        <div class="ctl">
+          <div class="lab"><span>Depth (protrusion)</span><b id="v-mdepth">6"</b></div>
+          <input type="range" id="r-mdepth" min="2" max="20" step="0.5" value="6" disabled>
+        </div>
+        <div class="ctl">
+          <div class="lab"><span>Height above opening</span><b id="v-mheight">10"</b></div>
+          <input type="range" id="r-mheight" min="0" max="36" step="0.5" value="10" disabled>
+        </div>
+        <div class="togrow" data-tog="uhm"><span>Heat kit installed (UHM)</span><div class="sw" id="sw-uhm"></div></div>
+        <div class="note" id="note-mantel">Turn on a mantel to check it against the clearance table.</div>
+      </div>
+
+      <div class="grp">
+        <h3><span class="num">D</span> Television</h3>
+        <div class="togrow" data-tog="tv" style="margin-top:-2px"><span>Mount a TV above</span><div class="sw" id="sw-tv"></div></div>
+        <div class="ctl">
+          <div class="lab"><span>TV bottom above opening</span><b id="v-tvh">18"</b></div>
+          <input type="range" id="r-tvh" min="6" max="48" step="0.5" value="18" disabled>
+        </div>
+        <div class="note" id="note-tv">Manual: keep &ge;6" above a mantel and &ge;2.5" air gap. UHM kit is always recommended for a TV above this unit.</div>
+      </div>
+
+      <div class="grp">
+        <h3><span class="num">E</span> Reference</h3>
+        <div class="note" style="border-left-color:var(--blue);color:#bcd2e4">
+          Framing, clearance &amp; recess numbers are from Napoleon manual W415-2944.
+          Firebox geometry is representational - confirm the unit's cabinet size against the spec sheet.
+          Not a substitute for code or a licensed gas fitter.
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ===================== state ===================== */
+const ST = {
+  view:"iso",
+  dims:true, framing:false, stone:true, vent:true, grid:false,
+  place:"flush", setback:0,
+  mantel:false, mdepth:6, mheight:10, uhm:false,
+  tv:false, tvh:18
+};
+
+/* ===================== constants (inches) ===================== */
+const RW=51, RH=84, RD=26;          // recess width / height / depth (measured)
+const OPEN_W=35.5;                   // min rough framing width (manual)
+const ENC_D_MIN=16, ENC_H_MIN=50.5;  // min enclosure depth / height, top vent (manual)
+const FB_W=35, FB_D=16, FB_H=30;     // firebox (representational)
+const GLASS_B=6, GLASS_T=26;         // glass band; opening top reference
+const OPEN_TOP=GLASS_T;              // mantel/TV heights measured from here
+const WALL_T=1.0;                    // drywall reveal thickness
+
+/* z convention: room-side wall face at z=0, recess back at z=-RD, viewer at +z */
+
+/* ===================== helpers ===================== */
+const lerp=(a,b,t)=>a+(b-a)*t;
+function fmtIn(x){
+  let neg=x<0; x=Math.abs(x);
+  let whole=Math.floor(x+1e-6);
+  let s=Math.round((x-whole)*16);
+  if(s===16){whole++;s=0;}
+  let str=""+whole;
+  if(s>0){let n=s,d=16; while(n%2===0){n/=2;d/=2;} str = whole===0 ? `${n}/${d}` : `${whole} ${n}/${d}`;}
+  return (neg?"-":"")+str+'"';
+}
+// min combustible-mantel height above opening for a given protrusion depth (manual tables, pg 57)
+function minMantelHeight(depth, uhm){
+  if(!uhm){
+    if(depth<=2) return 5;
+    if(depth<=4) return lerp(5,7,(depth-2)/2);
+    if(depth<=6) return lerp(7,9,(depth-4)/2);
+    if(depth<=8) return lerp(9,11,(depth-6)/2);
+    return 31.625; // beyond 8" depth only allowed at/above ref A (31 5/8")
+  } else {
+    if(depth<=12) return 0;
+    if(depth<=14) return lerp(0,2,(depth-12)/2);
+    if(depth<=16) return lerp(2,4,(depth-14)/2);
+    if(depth<=18) return lerp(4,6,(depth-16)/2);
+    return 31.625;
+  }
+}
+
+/* ===================== three.js setup ===================== */
+const stage=document.getElementById('stage');
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputEncoding=THREE.sRGBEncoding;
+stage.appendChild(renderer.domElement);
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x0e1218);
+scene.fog=new THREE.Fog(0x0e1218, 220, 460);
+
+const camera=new THREE.PerspectiveCamera(42,1,1,2000);
+const TARGET=new THREE.Vector3(0, 34, -6);
+
+/* ---- lights ---- */
+scene.add(new THREE.HemisphereLight(0x8fa6c4,0x20242b,0.55));
+const amb=new THREE.AmbientLight(0xffffff,0.26); scene.add(amb);
+const key=new THREE.DirectionalLight(0xfff4e2,0.95);
+key.position.set(70,120,90); key.castShadow=true;
+key.shadow.mapSize.set(2048,2048);
+key.shadow.camera.near=20; key.shadow.camera.far=400;
+key.shadow.camera.left=-90; key.shadow.camera.right=90;
+key.shadow.camera.top=130; key.shadow.camera.bottom=-20;
+key.shadow.bias=-0.0006; scene.add(key);
+const fill=new THREE.DirectionalLight(0x9fb4d8,0.25); fill.position.set(-80,60,60); scene.add(fill);
+const fireLight=new THREE.PointLight(0xff7a26,0.0,80,2); fireLight.position.set(0,16,-4); scene.add(fireLight);
+
+/* ===================== textures (procedural) ===================== */
+function woodTexture(){
+  const c=document.createElement('canvas'); c.width=512; c.height=512; const x=c.getContext('2d');
+  const base="#2c211a"; x.fillStyle=base; x.fillRect(0,0,512,512);
+  for(let p=0;p<6;p++){ // planks
+    const y=p*85; const tone=20+Math.random()*18;
+    x.fillStyle=`rgb(${52+tone},${36+tone*0.7},${26+tone*0.5})`;
+    x.fillRect(0,y,512,84);
+    for(let g=0;g<26;g++){ // grain
+      x.strokeStyle=`rgba(${20+Math.random()*30},${14+Math.random()*16},${8+Math.random()*10},${0.18+Math.random()*0.25})`;
+      x.lineWidth=0.6+Math.random()*1.2; x.beginPath();
+      let yy=y+Math.random()*84; x.moveTo(0,yy);
+      for(let s=0;s<=512;s+=32){ x.lineTo(s, yy+Math.sin(s*0.03+p)*1.6+(Math.random()-.5)*2); } x.stroke();
+    }
+    x.fillStyle="rgba(0,0,0,.35)"; x.fillRect(0,y,512,2); // plank seam
+  }
+  const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.encoding=THREE.sRGBEncoding;
+  t.anisotropy=8; return t;
+}
+function stoneTexture(){
+  const c=document.createElement('canvas'); c.width=512; c.height=512; const x=c.getContext('2d');
+  x.fillStyle="#b9b3a4"; x.fillRect(0,0,512,512); // mortar
+  let y=6;
+  while(y<512){
+    const h=34+Math.random()*22; let xx=2 - Math.random()*40;
+    while(xx<512){
+      const w=46+Math.random()*70;
+      const g=200+Math.random()*34, tint=Math.random()*16;
+      x.fillStyle=`rgb(${g-tint},${g-tint-6},${g-tint-22})`;
+      const r=4;
+      x.beginPath();
+      x.moveTo(xx+r,y); x.arcTo(xx+w,y,xx+w,y+h,r); x.arcTo(xx+w,y+h,xx,y+h,r);
+      x.arcTo(xx,y+h,xx,y,r); x.arcTo(xx,y,xx+w,y,r); x.closePath(); x.fill();
+      // shading
+      x.fillStyle="rgba(255,255,255,.10)"; x.fillRect(xx+3,y+3,w-6,4);
+      x.fillStyle="rgba(60,52,40,.18)"; x.fillRect(xx+3,y+h-6,w-6,3);
+      for(let s=0;s<14;s++){x.fillStyle=`rgba(120,110,92,${0.05+Math.random()*0.08})`;x.fillRect(xx+Math.random()*w,y+Math.random()*h,2,2);}
+      xx+=w+4+Math.random()*3;
+    }
+    y+=h+4;
+  }
+  const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.encoding=THREE.sRGBEncoding; t.anisotropy=8; return t;
+}
+function emberTexture(){
+  const c=document.createElement('canvas'); c.width=128; c.height=256; const x=c.getContext('2d');
+  const g=x.createLinearGradient(0,0,0,256);
+  g.addColorStop(0,"#0a0a0c"); g.addColorStop(0.55,"#1a0d07"); g.addColorStop(0.8,"#7a2a07");
+  g.addColorStop(0.93,"#e06a16"); g.addColorStop(1,"#ffb24d");
+  x.fillStyle=g; x.fillRect(0,0,128,256);
+  for(let i=0;i<140;i++){ // embers
+    const yy=180+Math.random()*70; const a=0.2+Math.random()*0.6;
+    x.fillStyle=`rgba(255,${120+Math.random()*100|0},${30+Math.random()*40|0},${a})`;
+    x.fillRect(Math.random()*128, yy, 2+Math.random()*3, 2+Math.random()*3);
+  }
+  const t=new THREE.CanvasTexture(c); t.encoding=THREE.sRGBEncoding; return t;
+}
+
+function glowTexture(){
+  const c=document.createElement('canvas'); c.width=256; c.height=256; const x=c.getContext('2d');
+  const g=x.createRadialGradient(128,150,8,128,150,140);
+  g.addColorStop(0,"rgba(255,170,90,0.95)"); g.addColorStop(0.4,"rgba(255,120,40,0.45)");
+  g.addColorStop(1,"rgba(255,90,20,0)");
+  x.fillStyle=g; x.fillRect(0,0,256,256);
+  const t=new THREE.CanvasTexture(c); t.encoding=THREE.sRGBEncoding; return t;
+}
+
+const TEX={wood:woodTexture(), stone:stoneTexture(), ember:emberTexture(), glow:glowTexture()};
+TEX.wood.repeat.set(3,3);
+
+/* ===================== materials ===================== */
+const MAT={
+  floor:new THREE.MeshStandardMaterial({map:TEX.wood,roughness:0.72,metalness:0.04}),
+  sage:new THREE.MeshStandardMaterial({color:0xc7cbc1,roughness:0.95}),
+  stone:new THREE.MeshStandardMaterial({map:TEX.stone,roughness:0.9,metalness:0.02}),
+  dry:new THREE.MeshStandardMaterial({color:0xe6e1d6,roughness:0.97}),
+  reveal:new THREE.MeshStandardMaterial({color:0xd9d4c8,roughness:0.97}),
+  stud:new THREE.MeshStandardMaterial({color:0xcBA66a,roughness:0.8}),
+  steel:new THREE.MeshStandardMaterial({color:0x2a2e33,roughness:0.5,metalness:0.6}),
+  black:new THREE.MeshStandardMaterial({color:0x111316,roughness:0.55,metalness:0.3}),
+  glass:new THREE.MeshStandardMaterial({map:TEX.ember,emissiveMap:TEX.ember,emissive:0xffffff,emissiveIntensity:1.35,roughness:0.22,metalness:0.1}),
+  galv:new THREE.MeshStandardMaterial({color:0xc2c7cf,roughness:0.34,metalness:0.92}),
+  tv:new THREE.MeshStandardMaterial({color:0x0a0b0d,roughness:0.35,metalness:0.2}),
+  tvbez:new THREE.MeshStandardMaterial({color:0x141518,roughness:0.5,metalness:0.4}),
+  mantel:new THREE.MeshStandardMaterial({color:0x6f4a2c,roughness:0.7}),
+  mantelBad:new THREE.MeshStandardMaterial({color:0x7a3a30,roughness:0.7}),
+};
+MAT.stud.color.setHex(0xcaa86a);
+
+/* ===================== build static room ===================== */
+const world=new THREE.Group(); scene.add(world);
+
+// floor
+(()=>{
+  const g=new THREE.PlaneGeometry(300,300);
+  const m=new THREE.Mesh(g,MAT.floor); m.rotation.x=-Math.PI/2; m.position.set(0,0,40); m.receiveShadow=true; world.add(m);
+})();
+
+// recess cavity (drywall box open to the room at z=0)
+function panel(w,h,d,mat,x,y,z,cast){
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat); m.position.set(x,y,z);
+  m.receiveShadow=true; if(cast)m.castShadow=true; world.add(m); return m;
+}
+panel(RW,RH,0.6,MAT.dry, 0, RH/2, -RD-0.3);        // back wall
+panel(0.6,RH,RD,MAT.dry, -RW/2-0.3, RH/2, -RD/2);  // left wall
+panel(0.6,RH,RD,MAT.dry,  RW/2+0.3, RH/2, -RD/2);  // right wall
+panel(RW,0.6,RD,MAT.dry, 0, RH+0.3, -RD/2);        // top
+panel(RW,0.6,RD,MAT.dry, 0, -0.3, -RD/2);          // cavity floor lip (thin)
+
+// room wall around opening (front face plane z=0). swappable sage<->stone
+const wallGroup=new THREE.Group(); world.add(wallGroup);
+function buildWall(mat){
+  while(wallGroup.children.length) wallGroup.remove(wallGroup.children[0]);
+  const side=(80-RW/2);   // wall extends 80" each side of center
+  const top=120;          // wall up to 120"
+  // left, right, header strips on the room face, thickness WALL_T toward +z (room)
+  const mk=(w,h,x,y)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,WALL_T),mat);m.position.set(x,y,WALL_T/2);m.receiveShadow=true;m.castShadow=true;wallGroup.add(m);
+    // reveal (drywall return into the opening) for left/right/top edges handled separately
+  };
+  mk(side, top, -(RW/2+side/2), top/2);                 // left of opening
+  mk(side, top,  (RW/2+side/2), top/2);                 // right of opening
+  mk(RW, top-RH, 0, RH+(top-RH)/2);                     // above opening
+  // opening reveals (so wall has depth into recess)
+  const rev=(w,h,d,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),MAT.reveal);m.position.set(x,y,z);m.receiveShadow=true;wallGroup.add(m);};
+  rev(WALL_T,RH,WALL_T,-RW/2-WALL_T/2,RH/2,-WALL_T/2);
+  rev(WALL_T,RH,WALL_T, RW/2+WALL_T/2,RH/2,-WALL_T/2);
+  rev(RW+WALL_T*2,WALL_T,WALL_T,0,RH+WALL_T/2,-WALL_T/2);
+}
+buildWall(MAT.stone);
+
+/* ===================== firebox (rebuilt on setback change) ===================== */
+const fbGroup=new THREE.Group(); world.add(fbGroup);
+function buildFirebox(){
+  while(fbGroup.children.length) fbGroup.remove(fbGroup.children[0]);
+  const frontZ = -ST.setback;            // face position
+  const cz = frontZ - FB_D/2;            // body center z
+  // body
+  const body=new THREE.Mesh(new THREE.BoxGeometry(FB_W,FB_H,FB_D),MAT.steel);
+  body.position.set(0,FB_H/2,cz); body.castShadow=true; body.receiveShadow=true; fbGroup.add(body);
+  // black face frame
+  const frW=FB_W+1.5, frH=FB_H, fr=new THREE.Mesh(new THREE.BoxGeometry(frW,frH,1.2),MAT.black);
+  fr.position.set(0,FB_H/2,frontZ-0.6); fr.castShadow=true; fbGroup.add(fr);
+  // glass surround (thin inner black) behind the glass
+  const gW=FB_W-5, gH=GLASS_T-GLASS_B;
+  const sur=new THREE.Mesh(new THREE.BoxGeometry(gW+3,gH+3,0.8),MAT.black);
+  sur.position.set(0,(GLASS_T+GLASS_B)/2,frontZ-0.5); fbGroup.add(sur);
+  // glass (emissive ember)
+  const glass=new THREE.Mesh(new THREE.PlaneGeometry(gW,gH),MAT.glass);
+  glass.position.set(0,(GLASS_T+GLASS_B)/2,frontZ+0.02); fbGroup.add(glass);
+  // soft fire glow spilling forward (additive)
+  const glow=new THREE.Mesh(new THREE.PlaneGeometry(gW+10,gH+12),
+    new THREE.MeshBasicMaterial({map:TEX.glow,transparent:true,opacity:0.55,blending:THREE.AdditiveBlending,depthWrite:false}));
+  glow.position.set(0,(GLASS_T+GLASS_B)/2-1,frontZ+0.6); fbGroup.add(glow);
+  fireLight.position.set(0,GLASS_B+5,frontZ-5);
+}
+buildFirebox();
+
+/* ===================== framing (toggle) ===================== */
+const frameGroup=new THREE.Group(); world.add(frameGroup);
+function buildFraming(){
+  while(frameGroup.children.length) frameGroup.remove(frameGroup.children[0]);
+  const studD=3.5, studW=1.5, depthAt=-ENC_D_MIN/2; // place studs around the 16" enclosure zone
+  const mk=(w,h,d,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),MAT.stud);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;frameGroup.add(m);};
+  // jack studs defining the 35.5" opening (inside faces at +/-OPEN_W/2)
+  mk(studW,RH,studD, -(OPEN_W/2+studW/2),RH/2,-studD/2);
+  mk(studW,RH,studD,  (OPEN_W/2+studW/2),RH/2,-studD/2);
+  // a second stud (depth) to suggest the enclosure box sides
+  mk(studW,RH,studD, -(OPEN_W/2+studW/2),RH/2,-ENC_D_MIN+studD/2);
+  mk(studW,RH,studD,  (OPEN_W/2+studW/2),RH/2,-ENC_D_MIN+studD/2);
+  // top plate across recess
+  mk(RW,studD,studD,0,RH-studD/2,-studD/2);
+  // header above enclosure-height marker
+  mk(OPEN_W+studW*2,7.25,studD,0,ENC_H_MIN+7.25/2,-studD/2);
+}
+buildFraming();
+
+/* ===================== mantel (rebuild) ===================== */
+const mantelGroup=new THREE.Group(); world.add(mantelGroup);
+let mantelOK=true;
+function buildMantel(){
+  while(mantelGroup.children.length) mantelGroup.remove(mantelGroup.children[0]);
+  if(!ST.mantel) return;
+  const req=minMantelHeight(ST.mdepth, ST.uhm);
+  mantelOK = ST.mheight >= req-1e-6;
+  const th=2.5;                          // mantel thickness
+  const w=Math.max(OPEN_W+8, 44);
+  const byBottom=OPEN_TOP+ST.mheight;    // bottom of mantel
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w,th,ST.mdepth), mantelOK?MAT.mantel:MAT.mantelBad);
+  m.position.set(0, byBottom+th/2, ST.mdepth/2);  // protrudes into room (+z), back at wall face
+  m.castShadow=true; m.receiveShadow=true; mantelGroup.add(m);
+}
+buildMantel();
+
+/* ===================== TV (rebuild) ===================== */
+const tvGroup=new THREE.Group(); world.add(tvGroup);
+function buildTV(){
+  while(tvGroup.children.length) tvGroup.remove(tvGroup.children[0]);
+  if(!ST.tv) return;
+  const w=50,h=29;
+  const bottom=OPEN_TOP+ST.tvh;
+  const bez=new THREE.Mesh(new THREE.BoxGeometry(w,h,1.6),MAT.tvbez);
+  bez.position.set(0,bottom+h/2,2.6); bez.castShadow=true; tvGroup.add(bez);
+  const scr=new THREE.Mesh(new THREE.PlaneGeometry(w-2,h-2),MAT.tv);
+  scr.position.set(0,bottom+h/2,2.6+0.85); tvGroup.add(scr);
+}
+buildTV();
+
+/* ===================== vent (toggle) ===================== */
+const ventGroup=new THREE.Group(); world.add(ventGroup);
+(()=>{
+  const pipe=new THREE.Mesh(new THREE.CylinderGeometry(3.5,3.5,RH-FB_H+4,28),MAT.galv);
+  pipe.position.set(0, FB_H+(RH-FB_H+4)/2-4, -ENC_D_MIN/2);
+  pipe.castShadow=true; ventGroup.add(pipe);
+  const collar=new THREE.Mesh(new THREE.CylinderGeometry(3.8,3.8,2,28),MAT.galv);
+  collar.position.set(0, FB_H+1, -ENC_D_MIN/2); ventGroup.add(collar);
+})();
+
+/* ===================== floor ruler (toggle) ===================== */
+const gridGroup=new THREE.Group(); world.add(gridGroup);
+(()=>{
+  const g=new THREE.GridHelper(120,10,0x3a4453,0x262d38);
+  g.position.set(0,0.05,20); gridGroup.add(g);
+})();
+
+/* ===================== DIMENSIONS ===================== */
+/* a dimension = 3D leader/ext lines (in worldDims group) + an HTML chip */
+const dimGroup=new THREE.Group(); world.add(dimGroup);
+const chipsEl=document.getElementById('chips');
+let DIMS=[]; // {a,b,cls,text,el,visibleFn}
+const COL={amber:0xd9a02a, green:0x46c46a, red:0xf0533f, blue:0x5aa6e0, muted:0x5a6470};
+function lineMat(hex){return new THREE.LineBasicMaterial({color:hex,transparent:true,opacity:0.9});}
+function addSeg(a,b,hex){
+  const geo=new THREE.BufferGeometry().setFromPoints([a,b]);
+  dimGroup.add(new THREE.Line(geo,lineMat(hex)));
+}
+function clearDims(){
+  while(dimGroup.children.length) dimGroup.remove(dimGroup.children[0]);
+  DIMS.forEach(d=>d.el && d.el.remove()); DIMS=[];
+}
+/* off = perpendicular offset vector to push the dim line off the part */
+function dim(a,b,off,text,cls){
+  const hex = cls==='g'?COL.green: cls==='r'?COL.red: cls==='b'?COL.blue: COL.amber;
+  const a2=a.clone().add(off), b2=b.clone().add(off);
+  addSeg(a2,b2,hex);            // dimension line
+  addSeg(a,a2,hex);             // extension lines
+  addSeg(b,b2,hex);
+  const el=document.createElement('div'); el.className='chip'+(cls?(' '+cls):'');
+  el.textContent=text; chipsEl.appendChild(el);
+  DIMS.push({mid:a2.clone().add(b2).multiplyScalar(0.5), el});
+}
+function buildDims(){
+  clearDims();
+  if(!ST.dims) return;
+  const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+  // recess width (front bottom)
+  dim(V(-RW/2,1.5,1.5),V(RW/2,1.5,1.5),V(0,-3.5,4),fmtIn(RW)+" recess",'b');
+  // recess height (front left)
+  dim(V(-RW/2-1.5,0,1.5),V(-RW/2-1.5,RH,1.5),V(-4,0,4),fmtIn(RH)+" recess",'b');
+  // recess depth (left floor)
+  dim(V(-RW/2-1.5,1.5,0),V(-RW/2-1.5,1.5,-RD),V(-5,-2,0),fmtIn(RD)+" deep",'b');
+  // framed opening width (dimensioned at the sill to stay clear of the top cluster)
+  dim(V(-OPEN_W/2,GLASS_B,2),V(OPEN_W/2,GLASS_B,2),V(0,-4,4),fmtIn(OPEN_W)+" framed opening",'');
+  // min enclosure depth (floor, firebox)
+  const fz=-ST.setback;
+  dim(V(OPEN_W/2+2,1.5,fz),V(OPEN_W/2+2,1.5,fz-ENC_D_MIN),V(6,-2,0),fmtIn(ENC_D_MIN)+" min enclosure",'');
+  // min enclosure height (right side)
+  dim(V(OPEN_W/2+5,0,-ENC_D_MIN+3),V(OPEN_W/2+5,ENC_H_MIN,-ENC_D_MIN+3),V(7,0,0),fmtIn(ENC_H_MIN)+" min ht",'');
+  // setback
+  if(ST.setback>0.01){
+    dim(V(OPEN_W/2-3,GLASS_T+4,0),V(OPEN_W/2-3,GLASS_T+4,fz),V(0,6,0),fmtIn(ST.setback)+" setback",'b');
+  } else if(!ST.mantel){
+    DIMS.push({mid:new THREE.Vector3(0,OPEN_TOP+11,1),el:(()=>{const e=document.createElement('div');e.className='chip muted';e.textContent='Face flush';chipsEl.appendChild(e);return e;})()});
+  }
+  // mantel dims
+  if(ST.mantel){
+    const cls=mantelOK?'g':'r';
+    const by=OPEN_TOP+ST.mheight;
+    dim(V(-OPEN_W/2-3,OPEN_TOP,1),V(-OPEN_W/2-3,by,1),V(-5,0,2), fmtIn(ST.mheight)+" above opening",cls);
+    dim(V(0,by+4,0),V(0,by+4,ST.mdepth),V(0,5,0), fmtIn(ST.mdepth)+" deep",cls);
+  }
+  // tv dims
+  if(ST.tv){
+    const tb=OPEN_TOP+ST.tvh;
+    dim(V(OPEN_W/2+8,OPEN_TOP,2.6),V(OPEN_W/2+8,tb,2.6),V(9,0,0),fmtIn(ST.tvh)+" to TV",'b');
+  }
+}
+buildDims();
+
+/* ===================== custom orbit controls ===================== */
+const orbit={radius:150,theta:0.72,phi:1.16,target:TARGET.clone()};
+const dom=renderer.domElement;
+let pointers=new Map(), lastSingle=null, pinchDist=0;
+function applyCam(){
+  const r=orbit.radius, ph=orbit.phi, th=orbit.theta;
+  camera.position.set(
+    orbit.target.x + r*Math.sin(ph)*Math.sin(th),
+    orbit.target.y + r*Math.cos(ph),
+    orbit.target.z + r*Math.sin(ph)*Math.cos(th)
+  );
+  camera.lookAt(orbit.target);
+}
+dom.addEventListener('pointerdown',e=>{ dom.setPointerCapture(e.pointerId); pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pointers.size===1) lastSingle={x:e.clientX,y:e.clientY};
+  if(pointers.size===2){const p=[...pointers.values()];pinchDist=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);} });
+dom.addEventListener('pointermove',e=>{ if(!pointers.has(e.pointerId))return; pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pointers.size===1 && lastSingle){ const dx=e.clientX-lastSingle.x, dy=e.clientY-lastSingle.y; lastSingle={x:e.clientX,y:e.clientY};
+    orbit.theta -= dx*0.008; orbit.phi -= dy*0.008; orbit.phi=Math.max(0.18,Math.min(1.46,orbit.phi)); }
+  else if(pointers.size===2){ const p=[...pointers.values()]; const d=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);
+    if(pinchDist){ orbit.radius *= pinchDist/d; orbit.radius=Math.max(46,Math.min(320,orbit.radius)); } pinchDist=d; } });
+function pUp(e){ pointers.delete(e.pointerId); lastSingle=null; pinchDist=0; }
+dom.addEventListener('pointerup',pUp); dom.addEventListener('pointercancel',pUp);
+dom.addEventListener('wheel',e=>{ e.preventDefault(); orbit.radius *= (1+Math.sign(e.deltaY)*0.08); orbit.radius=Math.max(46,Math.min(320,orbit.radius)); },{passive:false});
+
+const VIEWS={
+  iso:{theta:0.42,phi:1.12,radius:138,target:new THREE.Vector3(0,26,-3)},
+  front:{theta:0.0,phi:1.30,radius:132,target:new THREE.Vector3(0,30,0)},
+  side:{theta:1.5,phi:1.26,radius:140,target:new THREE.Vector3(0,28,-10)},
+  top:{theta:0.001,phi:0.24,radius:158,target:new THREE.Vector3(0,16,-12)}
+};
+function setView(v){ const o=VIEWS[v]||VIEWS.iso; orbit.theta=o.theta;orbit.phi=o.phi;orbit.radius=o.radius;orbit.target.copy(o.target); ST.view=v; }
+
+/* ===================== chip projection + render ===================== */
+const _v=new THREE.Vector3();
+function updateChips(){
+  const w=dom.clientWidth, h=dom.clientHeight;
+  for(const d of DIMS){
+    _v.copy(d.mid); _v.project(camera);
+    const behind=_v.z>1;
+    if(behind){ d.el.style.display='none'; continue; }
+    d.el.style.display='block';
+    d.el.style.left=((_v.x*0.5+0.5)*w)+'px';
+    d.el.style.top=((-_v.y*0.5+0.5)*h)+'px';
+  }
+}
+
+const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let t0=performance.now();
+function resize(){ const w=stage.clientWidth,h=stage.clientHeight; renderer.setSize(w,h); camera.aspect=w/h; camera.updateProjectionMatrix(); }
+window.addEventListener('resize',resize); resize(); setView('iso');
+
+function loop(){
+  requestAnimationFrame(loop);
+  // fire flicker
+  const fireOn = true;
+  const base = 1.05;
+  fireLight.intensity = reduceMotion?base : base + Math.sin(performance.now()*0.012)*0.12 + Math.sin(performance.now()*0.043)*0.06;
+  MAT.glass.emissiveIntensity = reduceMotion?1.0 : 0.92+Math.sin(performance.now()*0.02)*0.08;
+  applyCam();
+  renderer.render(scene,camera);
+  updateChips();
+}
+loop();
+
+/* ===================== readout panel ===================== */
+const readoutEl=document.getElementById('readout');
+function updateReadout(){
+  const place = ST.setback>0.01? ('Recessed '+fmtIn(ST.setback)) : 'Flush';
+  let rows=[
+    ['Recess', fmtIn(RD)+' \u00d7 '+fmtIn(RW)+' \u00d7 '+fmtIn(RH)],
+    ['Framed opening', fmtIn(OPEN_W)+' W \u00b7 '+fmtIn(ENC_D_MIN)+' min D'],
+    ['Placement', place],
+    ['Vent', 'Top \u00b7 4"/7" coaxial up chase']
+  ];
+  let html=rows.map(r=>`<div class="row"><span class="k">${r[0]}</span><span class="v">${r[1]}</span></div>`).join('');
+  if(ST.mantel){
+    const req=minMantelHeight(ST.mdepth,ST.uhm);
+    const need = req>=31.6 ? '\u2265 31 5/8"' : '\u2265 '+fmtIn(req);
+    html+=`<div class="row"><span class="k">Mantel</span><span class="v">${fmtIn(ST.mdepth)} deep \u00b7 ${fmtIn(ST.mheight)} up</span></div>`;
+    html+=`<div id="badge" class="${mantelOK?'ok':'no'}"><span class="dot"></span>${mantelOK?'Clearance OK':'Too low'} \u00b7 needs ${need}${ST.uhm?' (UHM)':''}</div>`;
+    if(!mantelOK && !ST.uhm){
+      const reqU=minMantelHeight(ST.mdepth,true);
+      const helps = ST.mheight>=reqU;
+      html+=`<div id="badgehint">${helps?'Turning on the UHM heat kit would make this depth compliant at this height.':'Even with UHM, raise it or reduce the depth.'}</div>`;
+    }
+  } else {
+    html+=`<div id="badge" class="ok"><span class="dot"></span>No mantel - none required</div>`;
+  }
+  readoutEl.innerHTML=html;
+}
+updateReadout();
+
+/* ===================== UI wiring ===================== */
+function setSW(id,on){ document.getElementById(id).classList.toggle('on',on); }
+function rebuildAll(){ buildFirebox(); buildMantel(); buildTV(); buildDims(); updateReadout(); }
+
+// toggles
+document.querySelectorAll('[data-tog]').forEach(row=>{
+  row.addEventListener('click',()=>{
+    const key=row.getAttribute('data-tog');
+    ST[key]=!ST[key];
+    setSW('sw-'+key, ST[key]);
+    if(key==='framing') frameGroup.visible=ST.framing;
+    if(key==='vent') ventGroup.visible=ST.vent;
+    if(key==='grid') gridGroup.visible=ST.grid;
+    if(key==='stone') buildWall(ST.stone?MAT.stone:MAT.sage);
+    if(key==='mantel'){ ['r-mdepth','r-mheight'].forEach(i=>document.getElementById(i).disabled=!ST.mantel);
+      document.getElementById('note-mantel').textContent = ST.mantel?'Drag depth/height - the callout turns red if it breaks the clearance table.':'Turn on a mantel to check it against the clearance table.'; }
+    if(key==='tv'){ document.getElementById('r-tvh').disabled=!ST.tv; }
+    rebuildAll();
+  });
+});
+// init visibility
+frameGroup.visible=ST.framing; ventGroup.visible=ST.vent; gridGroup.visible=ST.grid;
+
+// views
+document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.getAttribute('data-view'))));
+
+// placement segment
+document.querySelectorAll('#seg-place button').forEach(b=>{
+  b.addEventListener('click',()=>{
+    document.querySelectorAll('#seg-place button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+    ST.place=b.getAttribute('data-place');
+    if(ST.place==='flush'){ ST.setback=0; }
+    else if(ST.setback<2){ ST.setback=4; }
+    document.getElementById('r-setback').value=ST.setback;
+    document.getElementById('v-setback').textContent=fmtIn(ST.setback);
+    updatePlaceNote(); rebuildAll();
+  });
+});
+function updatePlaceNote(){
+  const n=document.getElementById('note-place');
+  if(ST.setback>0.01){
+    n.className='note warn';
+    n.textContent='Recessed '+fmtIn(ST.setback)+'. Manual: add the recessed air volume to the enclosure. A recessed install with a mantel requires the UHM heat kit.';
+  } else {
+    n.className='note';
+    n.textContent='Face flush with the finished stone. 16" enclosure depth required; you have 26", so it tucks fully in with 10" to spare.';
+  }
+}
+
+// sliders
+function bindRange(id,valId,key,after){
+  const r=document.getElementById(id), v=document.getElementById(valId);
+  r.addEventListener('input',()=>{ ST[key]=parseFloat(r.value); v.textContent=fmtIn(ST[key]); if(after)after(); rebuildAll(); });
+}
+bindRange('r-setback','v-setback','setback',()=>{
+  document.querySelectorAll('#seg-place button').forEach(x=>x.classList.toggle('on', (ST.setback>0.01? x.dataset.place==='recessed' : x.dataset.place==='flush')));
+  updatePlaceNote();
+});
+bindRange('r-mdepth','v-mdepth','mdepth');
+bindRange('r-mheight','v-mheight','mheight');
+bindRange('r-tvh','v-tvh','tvh');
+
+// mobile bottom-sheet grip
+const panelEl=document.getElementById('panel'), grip=document.getElementById('grip');
+function isMobile(){return window.matchMedia('(max-width:760px)').matches;}
+if(isMobile()) panelEl.classList.add('collapsed');
+grip.addEventListener('click',()=>panelEl.classList.toggle('collapsed'));
+window.addEventListener('resize',()=>{ if(!isMobile()) panelEl.classList.remove('collapsed'); });
+
+// initial syncs
+setSW('sw-dims',ST.dims); setSW('sw-stone',ST.stone); setSW('sw-vent',ST.vent);
+updatePlaceNote();
+</script>
+</body>
+</html>
